@@ -4877,7 +4877,9 @@ ALTER TABLE escalation_tickets
 UPDATE chunks SET scope = 'tenant', fuente_datos = 'datos_del_cliente', tenant = 'demo-client'
  WHERE doc_name = 'respuestas-humanas.md';
 </code></pre></div>
-<div class="code-wrapper"><button class="copy-btn" title="Copiar al portapapeles">Copiar</button><pre><code class="language-bash">docker exec -i ai-courses-pg psql -U ai -d ai_courses &lt; infra/02_knowledge_scope.sql
+<div class="code-wrapper"><button class="copy-btn" title="Copiar al portapapeles">Copiar</button><pre><code class="language-bash"># Qué hace este bloque: aplica el schema de scope/versionado al Postgres del docker-compose
+# (crea las 4 columnas de chunks + tenant en tickets y hace el backfill del demo)
+docker exec -i ai-courses-pg psql -U ai -d ai_courses &lt; infra/02_knowledge_scope.sql
 </code></pre></div>
 <p><strong>2 — El ticket guarda de qué cliente vino</strong> — dos puntos:</p>
 <div class="code-wrapper"><button class="copy-btn" title="Copiar al portapapeles">Copiar</button><pre><code class="language-python"># app/tickets.py — PUNTO 1: create_ticket guarda el tenant (parámetro nuevo, con default)
@@ -5008,7 +5010,7 @@ async def main():
 
 asyncio.run(main())
 </code></pre></div>
-<p><strong>✅ Paso de verificación:</strong></p>
+<p><strong>✅ Verificá:</strong></p>
 <ol>
 <li><strong>Antes del demo</strong> — el tenant dueño de la respuesta la usa; cualquier otro, no:</li>
 <li><strong>Corré el demo</strong> — <code>uv run python demo_scope.py</code> desde <code>backend/</code></li>
@@ -111310,19 +111312,17 @@ def _cortar(texto: str, estrategia: str, tamano: int, solape: int, umbral: float
     Si la estrategia no existe tira 422 con las válidas: el frontend jamás
     debe adivinar nombres.
     &quot;&quot;&quot;
-    if estrategia == &quot;fijo&quot;:
-        return chunking_fijo(texto, tamano, solape)
-    if estrategia == &quot;oraciones&quot;:
-        return chunking_oraciones(texto, tamano, solape)
-    if estrategia == &quot;recursivo&quot;:
-        return chunking_recursivo(texto, tamano, solape)
-    if estrategia == &quot;semantico&quot;:
-        return chunking_semantico(texto, tamano, solape, umbral)
-    if estrategia == &quot;late&quot;:
-        return chunk_late(texto, tamano, solape)
-    if estrategia == &quot;agentic&quot;:
-        return chunk_agentic(texto, tamano, solape)
-    raise HTTPException(status_code=422, detail=f&quot;estrategia inválida. Usá una de {ESTRATEGIAS}&quot;)
+    cortadores = {
+        &quot;fijo&quot;: lambda: chunking_fijo(texto, tamano, solape),
+        &quot;oraciones&quot;: lambda: chunking_oraciones(texto, tamano, solape),
+        &quot;recursivo&quot;: lambda: chunking_recursivo(texto, tamano, solape),
+        &quot;semantico&quot;: lambda: chunking_semantico(texto, tamano, solape, umbral),
+        &quot;late&quot;: lambda: chunk_late(texto, tamano, solape),
+        &quot;agentic&quot;: lambda: chunk_agentic(texto, tamano, solape),
+    }
+    if estrategia not in cortadores:
+        raise HTTPException(status_code=422, detail=f&quot;estrategia inválida. Usá una de {ESTRATEGIAS}&quot;)
+    return cortadores[estrategia]()
 
 
 # --- Schemas de requests (Pydantic) ------------------------------------------
@@ -111407,7 +111407,7 @@ def buscar_endpoint(req: BuscarRequest):
 <p><strong>✅ Verificá:</strong> <code>uv run uvicorn app.main:app --port 8000</code> arranca sin errores y <code>curl -X POST http://localhost:8000/chunking -H "Content-Type: application/json" -d '{"estrategia":"semantico"}'</code> devuelve un JSON con <code>chunks</code> de 6 elementos y <code>"fronteras_limpias": 1.0</code>.</p>
 <blockquote>
 <p>💡 Los tres requests comparten <code>tamano</code>, <code>solape</code> y <code>umbral</code> con los MISMOS defaults que las funciones de Python: si el FE manda <code>{}</code>, el backend corta igual que <code>chunking_recursivo(DOCUMENTO)</code> a mano. Los <code>Field(ge=10, ...)</code> cortan de raíz tamaños tontos (0, negativos) con un 422 antes de llegar a la lógica.</p>
-<p>💡 <code>_cortar()</code> es el único lugar que conoce los nombres de las estrategias: agregar una séptima (p.ej. <code>markdown</code>) es agregar un <code>if</code> ahí y una opción en el <code>&lt;select&gt;</code> del FE — ningún endpoint cambia.</p>
+<p>💡 <code>_cortar()</code> es el único lugar que conoce los nombres de las estrategias: agregar una séptima (p.ej. <code>markdown</code>) es agregar una entrada en el dict <code>cortadores</code> y una opción en el <code>&lt;select&gt;</code> del FE — ningún endpoint cambia.</p>
 </blockquote>
 <hr />
 <h3 id="paso-6-frontend-apptsx-con-las-3-pestanas-30-min">Paso 6 — Frontend: App.tsx con las 3 pestañas (30 min)</h3>
@@ -167597,9 +167597,9 @@ visitados = grafo.expandir([&quot;Córdoba&quot;], saltos=2)   # Córdoba → Lu
 <td><code>brew install uv</code></td>
 </tr>
 </tbody>
-</table>`},{stem:"CAPITULO-5-self-rag-corrective",title:"🧠 Guía Capítulo 5 — Self-RAG y Corrective RAG (T6)",label:"Self-RAG y Corrective RAG",num:"CAPITULO-5-self-rag-corrective",card:"Capítulo 144",display:"144",tick:"",duration:"3-4 horas (medio día)",objective:"construir en Python puro los 3 pipelines de RAG autogestionado — RAG básico (línea base), Self-RAG (auto-reflexión con DECISION/ISREL/ISSUP/ISUSE) y Corrective RAG (grading, rewrite y fallback web) — y compararlos en vivo con un benchmark de 5 preguntas",dod_done:0,dod_total:10,unidad:"unidad-14",body:`<h1 id="guia-capitulo-5-self-rag-y-corrective-rag-t6">🧠 Guía Capítulo 5 — Self-RAG y Corrective RAG (T6)</h1>
+</table>`},{stem:"CAPITULO-5-self-rag-corrective",title:"🧠 Guía Capítulo 5 — Self-RAG y Corrective RAG (T6)",label:"Self-RAG y Corrective RAG",num:"CAPITULO-5-self-rag-corrective",card:"Capítulo 144",display:"144",tick:"",duration:"3-4 horas (medio día)",objective:"construir en Python puro los 3 pipelines de RAG autogestionado — RAG básico (línea base), Self-RAG (auto-reflexión con DECISION/ISREL/ISSUP/ISUSE) y Corrective RAG (grading, rewrite y fallback web) — más el 4.º pipeline multistep del cierre, y compararlos en vivo con un benchmark de 5 preguntas",dod_done:0,dod_total:10,unidad:"unidad-14",body:`<h1 id="guia-capitulo-5-self-rag-y-corrective-rag-t6">🧠 Guía Capítulo 5 — Self-RAG y Corrective RAG (T6)</h1>
 <blockquote>
-<p><strong>Duración:</strong> 3-4 horas (medio día)<br><strong>Objetivo:</strong> construir en Python puro los 3 pipelines de RAG autogestionado — RAG básico (línea base), Self-RAG (auto-reflexión con DECISION/ISREL/ISSUP/ISUSE) y Corrective RAG (grading, rewrite y fallback web) — y compararlos en vivo con un benchmark de 5 preguntas<br><strong>Pre-requisito:</strong> Unidad 14 — T5 (Graph RAG) · Unidad 14 — T1-T2 (Fundamentos de Fine-tuning y LoRA) · Unidad 10 — Chunking y Embeddings (T1: métricas de similitud)</p>
+<p><strong>Duración:</strong> 3-4 horas (medio día)<br><strong>Objetivo:</strong> construir en Python puro los 3 pipelines de RAG autogestionado — RAG básico (línea base), Self-RAG (auto-reflexión con DECISION/ISREL/ISSUP/ISUSE) y Corrective RAG (grading, rewrite y fallback web) — más el 4.º pipeline multistep del cierre, y compararlos en vivo con un benchmark de 5 preguntas<br><strong>Pre-requisito:</strong> Unidad 14 — T5 (Graph RAG) · Unidad 14 — T1-T2 (Fundamentos de Fine-tuning y LoRA) · Unidad 10 — Chunking y Embeddings (T1: métricas de similitud)</p>
 </blockquote>
 <hr />
 <h2 id="teoria-timeboxed">📚 Teoría (timeboxed)</h2>
@@ -167674,14 +167674,14 @@ visitados = grafo.expandir([&quot;Córdoba&quot;], saltos=2)   # Córdoba → Lu
 <li><strong>Rewrite de query</strong> — reescribir la pregunta con sinónimos cuando el primer retrieval falla</li>
 <li><strong>Fallback web</strong> — salir del corpus cuando la pregunta no se puede responder internamente</li>
 <li><strong>Métricas de confianza</strong> — soporte (% de la respuesta respaldado por el contexto) y utilidad (% de la pregunta cubierta)</li>
-<li><strong>Benchmark comparativo</strong> — 5 preguntas × 3 pipelines midiendo alucinaciones contra llamadas al retriever</li>
+<li><strong>Benchmark comparativo</strong> — 5 preguntas × 4 pipelines midiendo alucinaciones contra llamadas al retriever</li>
 </ul>
 <p><strong>Explicación más importante:</strong> este capítulo es la <strong>base de todo lo que sigue en la Unidad 14</strong>. El T7 (Hybrid Search avanzado) mejora el <em>retrieval</em> y el capstone (T8) integra todo: pero sin los críticos que construís acá, un retriever mejor solo alucina más rápido. Por eso lo construís en Python puro, sin LLM ni API keys: cuando termines vas a poder leer cualquier implementación de Self-RAG o CRAG — LangGraph, LlamaIndex, la de tu empresa — y reconocer al instante el paso de grading, el de reescritura y el de fallback, porque los vas a haber escrito vos con tus propias manos.</p>
 <hr />
 <h2 id="para-que-sirve-este-proyecto-vision-no-tecnica">🎯 Para qué sirve este proyecto (visión no técnica)</h2>
 <p><strong>¿Cómo haces para que un RAG sepa cuándo no sabe?</strong> Este capítulo construye tres pipelines y los compara: el RAG básico que responde siempre aunque el contexto no tenga nada que ver, el Self-RAG que se chequea solo antes de responder (¿recupero? ¿es relevante? ¿está soportado? ¿sirve?) con los tokens DECISION, ISREL, ISSUP e ISUSE, y el Corrective RAG que gradúa cada chunk, reescribe la consulta si el retrieval falla y cae a una fuente web cuando el corpus no alcanza. El resultado no es un RAG que nunca falla: es uno que admite "no sé".</p>
 <p>Es lo que hacen los equipos que ponen LLMs en producción sobre documentación propia, donde una alucinación con citas cuesta caro: meten críticos alrededor del retrieval y miden cuánto de la respuesta está realmente respaldado. Es la diferencia entre un RAG que responde siempre y uno que responde cuando corresponde.</p>
-<p><strong>El flujo que vamos a armar:</strong> los 9 documentos del índice → el RAG básico como línea base → Self-RAG con la traza DECISION → ISREL → ISSUP → ISUSE → Corrective RAG que gradúa chunks, reescribe la query y activa el fallback web con sus 2 documentos → el benchmark de 5 preguntas × 3 pipelines midiendo soporte, utilidad y alucinaciones → las dos tablas comparativas en el frontend.</p>
+<p><strong>El flujo que vamos a armar:</strong> los 9 documentos del índice → el RAG básico como línea base → Self-RAG con la traza DECISION → ISREL → ISSUP → ISUSE → Corrective RAG que gradúa chunks, reescribe la query y activa el fallback web con sus 2 documentos → el pipeline multistep que descompone la pregunta en sub-consultas → el benchmark de 5 preguntas × 4 pipelines midiendo soporte, utilidad y alucinaciones → las dos tablas comparativas en el frontend.</p>
 <div class="mermaid">
 flowchart TD
     A[El usuario hace una pregunta] --&gt; B{¿Qué pipeline uso?}
@@ -169232,7 +169232,7 @@ K_POR_SUBCONSULTA = 3       # top-k de CADA sub-consulta
 
 # Tabla de descomposición: raíz de la pregunta → sub-consultas especializadas.
 # Mismo estilo que SINONIMOS de crag.py: sin LLM, determinista y auditable.
-PATRONES: dict[str, list[str]] = {
+PATRONES_DE_DECOMPUESTA: dict[str, list[str]] = {
     &quot;lora&quot;: [
         &quot;¿Cómo funciona el adaptador de bajo rango?&quot;,
         &quot;¿Por qué LoRA ahorra memoria?&quot;,
@@ -169261,7 +169261,7 @@ def descomponer(pregunta: str) -&gt; list[str]:
     &quot;&quot;&quot;
     subconsultas = [pregunta]
     for raiz in raices_relevantes(pregunta):
-        for sub in PATRONES.get(raiz, []):
+        for sub in PATRONES_DE_DECOMPUESTA.get(raiz, []):
             if sub not in subconsultas:
                 subconsultas.append(sub)
     return subconsultas[:MAX_SUBCONSULTAS]
@@ -169316,6 +169316,19 @@ def recuperar_por_partes(subconsultas: list[str]) -&gt; dict:
     }
 
 
+def _metricas(llamadas: int, subconsultas: int, recuperados: int, descartados: int,
+              soporte: float | None, utilidad: float | None) -&gt; dict:
+    &quot;&quot;&quot;Las 6 métricas de la traza — una sola forma para los 3 retornos del pipeline.&quot;&quot;&quot;
+    return {
+        &quot;llamadas_retriever&quot;: llamadas,
+        &quot;subconsultas&quot;: subconsultas,
+        &quot;chunks_recuperados&quot;: recuperados,
+        &quot;chunks_descartados&quot;: descartados,
+        &quot;soporte&quot;: soporte,
+        &quot;utilidad&quot;: utilidad,
+    }
+
+
 def consultar_multistep(pregunta: str) -&gt; dict:
     &quot;&quot;&quot;Corre el pipeline multistep completo: traza + respuesta + métricas.&quot;&quot;&quot;
     traza: list[dict] = []
@@ -169325,7 +169338,7 @@ def consultar_multistep(pregunta: str) -&gt; dict:
     # --- Sin términos del corpus → no gasto ninguna llamada ------------------
     if not coinciden:
         traza.append(paso(
-            &quot;DESOMPOSICION&quot;,
+            &quot;DESCOMPOSICION&quot;,
             &quot;NO RECUPERAR — la pregunta no comparte términos con el corpus, &quot;
             &quot;no gasto ninguna llamada al retriever&quot;,
             subconsultas=[],
@@ -169340,20 +169353,13 @@ def consultar_multistep(pregunta: str) -&gt; dict:
             &quot;declina&quot;: True,
             &quot;subconsultas&quot;: [],
             &quot;traza&quot;: traza,
-            &quot;metricas&quot;: {
-                &quot;llamadas_retriever&quot;: 0,
-                &quot;subconsultas&quot;: 0,
-                &quot;chunks_recuperados&quot;: 0,
-                &quot;chunks_descartados&quot;: 0,
-                &quot;soporte&quot;: None,
-                &quot;utilidad&quot;: None,
-            },
+            &quot;metricas&quot;: _metricas(0, 0, 0, 0, None, None),
         }
 
     # --- 1) DESCOMPOSICIÓN ---------------------------------------------------
     subconsultas = descomponer(pregunta)
     traza.append(paso(
-        &quot;DESOMPOSICION&quot;,
+        &quot;DESCOMPOSICION&quot;,
         f&quot;{len(subconsultas)} sub-consulta(s): {subconsultas}&quot;,
         subconsultas=subconsultas,
     ))
@@ -169390,14 +169396,7 @@ def consultar_multistep(pregunta: str) -&gt; dict:
             &quot;declina&quot;: True,
             &quot;subconsultas&quot;: subconsultas,
             &quot;traza&quot;: traza,
-            &quot;metricas&quot;: {
-                &quot;llamadas_retriever&quot;: len(subconsultas),
-                &quot;subconsultas&quot;: len(subconsultas),
-                &quot;chunks_recuperados&quot;: 0,
-                &quot;chunks_descartados&quot;: descartados,
-                &quot;soporte&quot;: None,
-                &quot;utilidad&quot;: None,
-            },
+            &quot;metricas&quot;: _metricas(len(subconsultas), len(subconsultas), 0, descartados, None, None),
         }
 
     respuesta = generar(pregunta, documentos, ampliar=True)
@@ -169420,14 +169419,7 @@ def consultar_multistep(pregunta: str) -&gt; dict:
         &quot;declina&quot;: False,
         &quot;subconsultas&quot;: subconsultas,
         &quot;traza&quot;: traza,
-        &quot;metricas&quot;: {
-            &quot;llamadas_retriever&quot;: len(subconsultas),
-            &quot;subconsultas&quot;: len(subconsultas),
-            &quot;chunks_recuperados&quot;: len(documentos),
-            &quot;chunks_descartados&quot;: descartados,
-            &quot;soporte&quot;: soporte,
-            &quot;utilidad&quot;: utilidad,
-        },
+        &quot;metricas&quot;: _metricas(len(subconsultas), len(subconsultas), len(documentos), descartados, soporte, utilidad),
     }
 </code></pre></div>
 <p>Ahora sumalo al benchmark y al servidor — son dos cambios de 4 líneas:</p>
@@ -169508,9 +169500,49 @@ def multistep_consultar(req: ConsultaRequest):
 </tbody>
 </table>
 <p>La historia de esta fila: <strong>multistep no gana la pregunta, gana la honestidad</strong> — empatada con Self-RAG en confiables y sin una sola alucinación (donde el RAG básico se inventa 2), pero gasta 3 llamadas al retriever por cada pregunta donde recupera (9 en total). Y donde el corpus no tiene nada (<code>¿Cuánto cuesta el plan Pro?</code>), declina sin gastar retrieval: sin vocabulario en común no hay nada que descomponer. <strong>Calidad, costo y cobertura se negocian: mirá las tres columnas.</strong></p>
+<p><strong>Actualizá los labels del frontend</strong> — las dos tablas de la pestaña 3 iteran <code>evaluacion.pipelines</code>, así que la fila <code>multistep</code> aparece sola; pero los labels estáticos que tipeaste en los Pasos 7 y 8 todavía dicen 3. Cambialos (7 strings):</p>
+<table>
+<thead>
+<tr>
+<th>En <code>App.tsx</code>, esto…</th>
+<th>…queda en</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>preguntarle a los 3 pipelines (RAG básico, Self-RAG, CRAG)</code></td>
+<td><code>preguntarle a los 4 pipelines (RAG básico, Self-RAG, CRAG, multistep)</code></td>
+</tr>
+<tr>
+<td><code>las 5 preguntas × 3 pipelines con métricas comparadas</code></td>
+<td><code>las 5 preguntas × 4 pipelines con métricas comparadas</code></td>
+</tr>
+<tr>
+<td><code>Pestaña 1: los 3 pipelines</code> (comentario)</td>
+<td><code>Pestaña 1: los 4 pipelines</code></td>
+</tr>
+<tr>
+<td><code>dispará los 3 pipelines</code></td>
+<td><code>dispará los 4 pipelines</code></td>
+</tr>
+<tr>
+<td><code>5 preguntas del set&lt;/b&gt; contra los &lt;b&gt;3 pipelines</code></td>
+<td><code>… contra los &lt;b&gt;4 pipelines</code></td>
+</tr>
+<tr>
+<td><code>Corriendo las 15 corridas…</code></td>
+<td><code>Corriendo las 20 corridas…</code></td>
+</tr>
+<tr>
+<td><code>Correr benchmark (5 × 3)</code></td>
+<td><code>Correr benchmark (5 × 4)</code></td>
+</tr>
+</tbody>
+</table>
+<p>Lo mismo en el backend: los comentarios y docstrings <code>× 3 pipelines</code> de <code>evaluacion.py</code> y <code>main.py</code> decían 3 hasta este paso — actualizalos a <code>× 4</code> junto con el import (y en <code>base.py</code>, el docstring de <code>paso()</code> dice "la generan los 3 pipelines": ahora los genera los 4).</p>
+<p>Si ya corriste la verificación E2E, volvé a correr el benchmark: ahora son 20 corridas.</p>
 <blockquote>
-<p>💡 El frontend no necesita cambios: las dos tablas de la pestaña 3 iteran <code>evaluacion.pipelines</code>, así que <code>multistep</code> aparece sola (si querés, cambiá el label del botón a <code>(5 × 4)</code>). Si ya corriste la verificación E2E, volvé a correr el benchmark: ahora son 20 corridas.</p>
-<p>💡 Probá sin el frontend: <code>curl -X POST http://localhost:8000/multistep/consultar -H "Content-Type: application/json" -d '{"pregunta":"¿Cómo personalizar un modelo gastando poca plata?"}'</code> devuelve 6 pasos de traza — <code>DESOMPOSICION</code>, 3 × <code>RECUPERACION</code>, <code>DEDUP</code> y <code>SINTESIS</code>.</p>
+<p>💡 Probá sin el frontend: <code>curl -X POST http://localhost:8000/multistep/consultar -H "Content-Type: application/json" -d '{"pregunta":"¿Cómo personalizar un modelo gastando poca plata?"}'</code> devuelve 6 pasos de traza — <code>DESCOMPOSICION</code>, 3 × <code>RECUPERACION</code>, <code>DEDUP</code> y <code>SINTESIS</code>.</p>
 </blockquote>
 <hr />
 <h2 id="los-4-patrones-de-este-capitulo">📐 Los 4 patrones de este capítulo</h2>
@@ -169717,7 +169749,7 @@ web = [d for d in buscar(actual, k=2, web=True) if d[&quot;score&quot;] &gt;= UM
 <h2 id="para-que-sirve-este-proyecto-vision-no-tecnica">🎯 Para qué sirve este proyecto (visión no técnica)</h2>
 <p><strong>¿Por qué tu buscador no encuentra "la plata que me devuelven" si en la ficha dice "reembolso"?</strong> Porque ningún buscador es perfecto: el BM25 es infalible con términos exactos (códigos, SKUs, errores) y ciego a los sinónimos, mientras el vector entiende el significado pero se confunde con los nombres propios. Este capítulo construye los dos desde cero, los fusiona por posición con RRF y deja que un cross-encoder reordene los top-10 leyendo query y documento juntos. Después lo mide: sin MRR y nDCG, "mejoró" es solo una opinión.</p>
 <p>Es el pipeline de retrieval que sostienen los equipos de búsqueda y de plataforma detrás de cualquier RAG serio: dos recuperaciones baratas, una fusión robusta a escalas dispares y un reranker que explica cada movimiento. Es la diferencia entre "creo que encontró mejor" y un número que podés defender.</p>
-<p><strong>El flujo que vamos a armar:</strong> 7 queries con ground truth → BM25 desde cero (índice invertido, IDF suavizado, k1=1.5, b=0.75) → embeddings simulados por grupos semánticos → fusión RRF con 1/(60 + posición) → cross-encoder que reordena los top-10 → tabla de MRR, recall@5 y nDCG@5 de los 4 modos → el ganador <code>hibrido_rerank</code>.</p>
+<p><strong>El flujo que vamos a armar:</strong> 7 queries con ground truth → BM25 desde cero (índice invertido, IDF suavizado, k1=1.5, b=0.75) → embeddings simulados por grupos semánticos → fusión RRF con 1/(60 + posición) → cross-encoder que reordena los top-10 → tabla de MRR, recall@5 y nDCG@5 de los 6 modos (sumando <code>hyde</code> e <code>hibrido_fuzzy</code> en el Paso 10) → el ganador <code>hibrido_rerank</code>.</p>
 <div class="mermaid">
 flowchart TD
     A[La query del usuario] --&gt; B[Buscador léxico BM25]
@@ -171114,8 +171146,45 @@ from app.hyde import buscar_hyde
 <blockquote>
 <p>💡 <strong>Por qué HyDE funciona (y por qué su tabla está calibrada):</strong> la pregunta "¿cuánto me devuelven la plata?" y la respuesta "el reembolso se acredita en 5 días" comparten una sola palabra, pero los documentos del índice se parecen a la RESPUESTA. HyDE salta ese desnivel generando primero la respuesta. La tabla <code>EXPANSION</code> es el "LLM" simulado y está calibrada contra el corpus del capítulo — igual que los umbrales de CRAG en la Unidad 14 — T6: en producción ese párrafo lo escribe un LLM real (con temperature, y por eso HyDE real promedia N muestras) y el encoder lo comprime filtrando las alucinaciones.</p>
 <p>💡 <strong>El precio de la tolerancia es el ruido:</strong> en la demo, <code>pedio</code> matchea <code>pedido</code> (lo que queremos) pero también <code>medio</code> a distancia 1 — y por eso <code>d4</code> entra primero. Un fuzzy sin más capa encima empeora la precisión; por eso el pipeline real es BM25 → vector → RRF → <strong>rerank</strong>: el cross-encoder es el que termina bajando el ruido que metió la tolerancia. Regla práctica: fuzzy arriba, rerank siempre después.</p>
-<p>💡 El frontend no necesita cambios: la tabla de la pestaña 2 itera <code>por_modo</code>, así que <code>hyde</code> e <code>hibrido_fuzzy</code> aparecen solos — si querés, cambiá el texto "4 modos" del botón por "6 modos". Los 4 modos de la pestaña 1 (<code>/buscar</code>) siguen intactos; para exponer los nuevos por HTTP agregá sus ramas en <code>main.py</code> y las opciones en el <code>&lt;select&gt;</code>, la lógica ya está lista. Si ya corriste la verificación E2E, volvé a correr la evaluación: ahora son 42 corridas.</p>
 </blockquote>
+<p><strong>Actualizá los labels del benchmark</strong> — la tabla de la pestaña 2 itera <code>por_modo</code>, así que <code>hyde</code> e <code>hibrido_fuzzy</code> aparecen solos; pero los strings que escribiste antes (cuando el benchmark tenía 4 modos) quedaron desactualizados. Cambialos:</p>
+<table>
+<thead>
+<tr>
+<th>En</th>
+<th>Esto…</th>
+<th>…queda en</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>evaluacion.py</code></td>
+<td>comentario <code># Corre los 7 queries × 4 modos</code> y docstring <code>Corre los 7 queries × 4 modos y promedia…</code></td>
+<td><code>× 6 modos</code></td>
+</tr>
+<tr>
+<td><code>main.py</code></td>
+<td>docstring <code>Corre los 7 queries de evaluación × 4 modos</code> y header <code>POST /evaluar → métricas… de los 4 modos</code></td>
+<td><code>× 6 modos</code> / <code>de los 6 modos</code></td>
+</tr>
+<tr>
+<td><code>App.tsx</code></td>
+<td>texto <code>Las 7 queries de evaluación corren en los 4 modos</code></td>
+<td><code>… corren en los 6 modos</code></td>
+</tr>
+<tr>
+<td><code>App.tsx</code></td>
+<td>botón <code>Correr evaluación (4 modos × 7 queries)</code></td>
+<td><code>Correr evaluación (6 modos × 7 queries)</code></td>
+</tr>
+<tr>
+<td><code>App.tsx</code></td>
+<td>comentarios <code>métricas de los 4 modos</code> y <code>la evaluación de los 4 modos</code></td>
+<td><code>de los 6 modos</code></td>
+</tr>
+</tbody>
+</table>
+<p>⚠️ Los <strong>4 modos de <code>/buscar</code> (pestaña 1)</strong> — <code>bm25</code>, <code>vector</code>, <code>rrf</code>, <code>rerank</code> — <strong>NO se tocan</strong>: esos siguen siendo 4. Si ya corriste la verificación E2E, volvé a correr la evaluación: ahora son 42 corridas.</p>
 <hr />
 <h2 id="los-4-patrones-de-este-capitulo">📐 Los 4 patrones de este capítulo</h2>
 <p>Todo el capítulo se reduce a cuatro decisiones de diseño. Elegirlas bien es la mitad del trabajo:</p>
@@ -225212,4 +225281,4 @@ Deploy:       Docker + GitHub Actions → AWS (bloque 10)
 </ul>
 <hr />
 <p><em>Última actualización: 04 / 12 / 2026</em>
-<em>Próxima acción: Capítulo 12 — ML completo ☐ (próxima fase · se retoma después)</em></p>`}],Nm=({num:e,title:t,objective:o,duration:n,done:a,total:r,href:s,active:i})=>E.jsxs(ga,{className:`chapter-card${i?" active":""}`,to:s,children:[E.jsx("span",{className:"chapter-num",children:e}),E.jsx("h3",{className:"chapter-title",children:t}),E.jsx("p",{className:"chapter-obj",children:o}),E.jsxs("div",{className:"chapter-meta",children:[E.jsxs("span",{className:"meta-chip time",children:["⏱ ",n]}),E.jsxs("span",{className:`meta-chip dod${a===0?" zero":""}`,children:["✅ ",a,"/",r," DoD"]})]})]}),Mm=({title:e,subtitle:t,note:o})=>E.jsxs("div",{className:"hero-card",children:[E.jsx("h1",{children:e}),E.jsx("p",{children:t}),o&&E.jsx("p",{className:"note",children:o})]}),zm=({guides:e})=>{const t=e.filter(n=>n.unidad),o={};return t.forEach(n=>{const a=n.unidad||"unidad-1";o[a]||(o[a]=[]),o[a].push(n)}),E.jsxs(E.Fragment,{children:[E.jsx(Mm,{title:"🧭 AI Engineer + Solution Architect",subtitle:"Path integrativo: 12 capítulos · 1 integrador QSR AI Copilot · Capítulos 5, 11 y 12 en próxima fase"}),Object.entries(o).map(([n,a])=>E.jsx(Wu,{title:Ju[n]||n.replace("unidad-","Unidad ").toUpperCase(),defaultOpen:!0,children:a.map(r=>E.jsx(Nm,{num:r.card,title:r.title,objective:r.objective,duration:r.duration,done:r.dod_done,total:r.dod_total,href:`/guia/${r.stem}`,active:!1},r.stem))},n))]})},Dm=({guides:e})=>{const{stem:t}=am(),o=Vu(),n=e.find(l=>l.stem===t);if(Yu(),!n)return E.jsx("div",{children:"Guía no encontrada"});const a=e.filter(l=>l.unidad&&l.stem!=="AI-ENGINEER-TRACKING"),r=a.findIndex(l=>l.stem===t),s=r>=0?a[r+1]:void 0;_.useEffect(()=>{typeof window>"u"||requestAnimationFrame(()=>{window.mermaid&&(window.mermaid.initialize({startOnLoad:!0,theme:"default"}),window.mermaid.init(void 0,document.querySelectorAll(".mermaid"))),window.hljs&&document.querySelectorAll("pre code").forEach(l=>{try{window.hljs.highlightElement(l)}catch{}}),document.querySelectorAll(".copy-btn").forEach(l=>{l.replaceWith(l.cloneNode(!0))}),document.querySelectorAll(".copy-btn").forEach(l=>{l.addEventListener("click",()=>{var m;const d=(m=l.parentElement)==null?void 0:m.querySelector("pre code");d&&navigator.clipboard.writeText(d.textContent||"").then(()=>{const p=l.textContent;l.textContent="✅ Copiado",setTimeout(()=>{l.textContent=p},1500)})})}),document.querySelectorAll(".prose-course > table").forEach(l=>{var m,p;if((m=l.parentElement)!=null&&m.classList.contains("table-scroll"))return;const d=document.createElement("div");d.className="table-scroll",(p=l.parentElement)==null||p.insertBefore(d,l),d.appendChild(l)})})},[t]);const i=()=>{s&&(_l(n.stem),o(`/guia/${s.stem}`))};return E.jsxs("article",{children:[E.jsx("div",{className:"prose-course",dangerouslySetInnerHTML:{__html:n.body}}),E.jsx("nav",{className:"chapter-nav","aria-label":"Navegación entre capítulos",children:s?E.jsxs("button",{type:"button",className:"chapter-next",onClick:i,children:[E.jsxs("span",{className:"chapter-next-label",children:["Siguiente: ",s.label]}),E.jsx("span",{className:"chapter-next-arrow","aria-hidden":"true",children:"→"})]}):E.jsx("button",{type:"button",className:"chapter-next done",onClick:()=>_l(n.stem),children:"🏁 Llegaste al final del curso — marcar este capítulo como listo"})})]})},Fm=({guides:e})=>{const t=e.find(o=>o.stem==="AI-ENGINEER-TRACKING");return t?(_.useEffect(()=>{typeof window>"u"||requestAnimationFrame(()=>{window.mermaid&&(window.mermaid.initialize({startOnLoad:!0,theme:"default"}),window.mermaid.init(void 0,document.querySelectorAll(".mermaid"))),window.hljs&&document.querySelectorAll("pre code").forEach(o=>{try{window.hljs.highlightElement(o)}catch{}}),document.querySelectorAll(".prose-course > table").forEach(o=>{var a,r;if((a=o.parentElement)!=null&&a.classList.contains("table-scroll"))return;const n=document.createElement("div");n.className="table-scroll",(r=o.parentElement)==null||r.insertBefore(n,o),n.appendChild(o)})})},[]),E.jsxs("article",{children:[E.jsx("header",{children:E.jsxs("div",{className:"meta",children:["⏱ ",t.duration," · ✅ ",t.dod_done,"/",t.dod_total," DoD"]})}),E.jsx("div",{className:"prose-course",dangerouslySetInnerHTML:{__html:t.body}})]})):E.jsx("div",{children:"Tracking no encontrado"})},Bm=()=>E.jsxs(Cm,{children:[E.jsx(Im,{guides:Rn,brand:"🧭 AI Engineer Track",brandSub:"guías · índice unificado",trackingHref:"/tracking"}),E.jsx(wm,{children:E.jsxs(ym,{children:[E.jsx(Gn,{path:"/",element:E.jsx(zm,{guides:Rn})}),E.jsx(Gn,{path:"/guia/:stem",element:E.jsx(Dm,{guides:Rn})}),E.jsx(Gn,{path:"/tracking",element:E.jsx(Fm,{guides:Rn})})]})})]});Iu(document.getElementById("root")).render(E.jsx(_.StrictMode,{children:E.jsx(Bm,{})}));
+<em>Próxima acción: Capítulo 12 — ML completo ☐ (próxima fase · se retoma después)</em></p>`}],Nm=({num:e,title:t,objective:o,duration:n,done:a,total:r,href:s,active:i})=>E.jsxs(ga,{className:`chapter-card${i?" active":""}`,to:s,children:[E.jsx("span",{className:"chapter-num",children:e}),E.jsx("h3",{className:"chapter-title",children:t}),E.jsx("p",{className:"chapter-obj",children:o}),E.jsxs("div",{className:"chapter-meta",children:[E.jsxs("span",{className:"meta-chip time",children:["⏱ ",n]}),E.jsxs("span",{className:`meta-chip dod${a===0?" zero":""}`,children:["✅ ",a,"/",r," DoD"]})]})]}),Mm=({title:e,subtitle:t,note:o})=>E.jsxs("div",{className:"hero-card",children:[E.jsx("h1",{children:e}),E.jsx("p",{children:t}),o&&E.jsx("p",{className:"note",children:o})]}),zm=({guides:e})=>{const t=e.filter(n=>n.unidad),o={};return t.forEach(n=>{const a=n.unidad||"unidad-1";o[a]||(o[a]=[]),o[a].push(n)}),E.jsxs(E.Fragment,{children:[E.jsx(Mm,{title:"🧭 AI Engineer + Solution Architect",subtitle:"Path integrativo: 12 capítulos · 1 integrador QSR AI Copilot · Capítulos 5, 11 y 12 en próxima fase"}),Object.entries(o).map(([n,a])=>E.jsx(Wu,{title:Ju[n]||n.replace("unidad-","Unidad ").toUpperCase(),defaultOpen:!0,children:a.map(r=>E.jsx(Nm,{num:r.card,title:r.title,objective:r.objective,duration:r.duration,done:r.dod_done,total:r.dod_total,href:`/guia/${r.stem}`,active:!1},r.stem))},n))]})},Dm=({guides:e})=>{const{stem:t}=am(),o=Vu(),n=e.find(l=>l.stem===t);Yu();const a=e.filter(l=>l.unidad&&l.stem!=="AI-ENGINEER-TRACKING"),r=a.findIndex(l=>l.stem===t),s=r>=0?a[r+1]:void 0;if(_.useEffect(()=>{typeof window>"u"||requestAnimationFrame(()=>{window.mermaid&&(window.mermaid.initialize({startOnLoad:!0,theme:"default"}),window.mermaid.init(void 0,document.querySelectorAll(".mermaid"))),window.hljs&&document.querySelectorAll("pre code").forEach(l=>{try{window.hljs.highlightElement(l)}catch{}}),document.querySelectorAll(".copy-btn").forEach(l=>{l.replaceWith(l.cloneNode(!0))}),document.querySelectorAll(".copy-btn").forEach(l=>{l.addEventListener("click",()=>{var m;const d=(m=l.parentElement)==null?void 0:m.querySelector("pre code");d&&navigator.clipboard.writeText(d.textContent||"").then(()=>{const p=l.textContent;l.textContent="✅ Copiado",setTimeout(()=>{l.textContent=p},1500)})})}),document.querySelectorAll(".prose-course > table").forEach(l=>{var m,p;if((m=l.parentElement)!=null&&m.classList.contains("table-scroll"))return;const d=document.createElement("div");d.className="table-scroll",(p=l.parentElement)==null||p.insertBefore(d,l),d.appendChild(l)})})},[t]),!n)return E.jsx("div",{children:"Guía no encontrada"});const i=()=>{s&&(_l(n.stem),o(`/guia/${s.stem}`))};return E.jsxs("article",{children:[E.jsx("div",{className:"prose-course",dangerouslySetInnerHTML:{__html:n.body}}),E.jsx("nav",{className:"chapter-nav","aria-label":"Navegación entre capítulos",children:s?E.jsxs("button",{type:"button",className:"chapter-next",onClick:i,children:[E.jsxs("span",{className:"chapter-next-label",children:["Siguiente: ",s.label]}),E.jsx("span",{className:"chapter-next-arrow","aria-hidden":"true",children:"→"})]}):E.jsx("button",{type:"button",className:"chapter-next done",onClick:()=>_l(n.stem),children:"🏁 Llegaste al final del curso — marcar este capítulo como listo"})})]})},Fm=({guides:e})=>{const t=e.find(o=>o.stem==="AI-ENGINEER-TRACKING");return t?(_.useEffect(()=>{typeof window>"u"||requestAnimationFrame(()=>{window.mermaid&&(window.mermaid.initialize({startOnLoad:!0,theme:"default"}),window.mermaid.init(void 0,document.querySelectorAll(".mermaid"))),window.hljs&&document.querySelectorAll("pre code").forEach(o=>{try{window.hljs.highlightElement(o)}catch{}}),document.querySelectorAll(".prose-course > table").forEach(o=>{var a,r;if((a=o.parentElement)!=null&&a.classList.contains("table-scroll"))return;const n=document.createElement("div");n.className="table-scroll",(r=o.parentElement)==null||r.insertBefore(n,o),n.appendChild(o)})})},[]),E.jsxs("article",{children:[E.jsx("header",{children:E.jsxs("div",{className:"meta",children:["⏱ ",t.duration," · ✅ ",t.dod_done,"/",t.dod_total," DoD"]})}),E.jsx("div",{className:"prose-course",dangerouslySetInnerHTML:{__html:t.body}})]})):E.jsx("div",{children:"Tracking no encontrado"})},Bm=()=>E.jsxs(Cm,{children:[E.jsx(Im,{guides:Rn,brand:"🧭 AI Engineer Track",brandSub:"guías · índice unificado",trackingHref:"/tracking"}),E.jsx(wm,{children:E.jsxs(ym,{children:[E.jsx(Gn,{path:"/",element:E.jsx(zm,{guides:Rn})}),E.jsx(Gn,{path:"/guia/:stem",element:E.jsx(Dm,{guides:Rn})}),E.jsx(Gn,{path:"/tracking",element:E.jsx(Fm,{guides:Rn})})]})})]});Iu(document.getElementById("root")).render(E.jsx(_.StrictMode,{children:E.jsx(Bm,{})}));
